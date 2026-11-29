@@ -105,9 +105,8 @@ $(DOS_OBJ)/CWSDPMI.DOC: $(CWSDPMI_ZIP)
 	unzip -p $< bin/cwsdpmi.doc > $@
 
 # Watt-32: the DOS objects of src/makefile.all (CORE, BSD, BIND, ZLIB and the
-# DOS-only files), minus the Windows-only ones. idna.c and punycode.c are
-# left out (iconv and charset tables, ~200 KB); dos/watt32/noidna.c stands
-# in for them.
+# DOS-only files), minus the Windows-only ones and idna.c and punycode.c
+# (USE_IDNA is off). dos/watt32/config.h picks the options.
 WATT_SRC  := $(WATT_ROOT)/src
 WATT_C    := accept bind bsddbug bsdname btree chksum close connect crc dynip \
              echo fcntl get_ai get_ip get_ni get_xbyr geteth gethost gethost6 \
@@ -125,22 +124,20 @@ WATT_C    := accept bind bsddbug bsdname btree chksum close connect crc dynip \
              zcompres zcrc32 zdeflate zgzio zinfback zinffast zinflate \
              zinftree ztrees zuncompr zutil \
              country fsext pcpkt32 pcpkt pcintr powerpak qmsg wdpmi x32vm
-WATT_OBJS := $(WATT_C:%=$(DOS_OBJ)/watt32/%.o) $(DOS_OBJ)/watt32/cpumodel.o \
-             $(DOS_OBJ)/watt32/noidna.o
+WATT_OBJS := $(WATT_C:%=$(DOS_OBJ)/watt32/%.o) $(DOS_OBJ)/watt32/cpumodel.o
+# -Os: about 45 KB smaller than -O2; the network, not the CPU, sets the pace.
 # -fgnu89-inline: Watt-32 relies on GNU extern-inline semantics.
-WATT_CFLAGS := -O2 $(DOS_ARCH) -fgnu89-inline -w -DWATT32_BUILD \
-               -I$(WATT_SRC) -I$(WATT_ROOT)/inc -Idos/watt32 -I$(DOS_OBJ)/watt32
+WATT_CFLAGS := -Os $(DOS_ARCH) -fgnu89-inline -w -DWATT32_BUILD \
+               -I$(WATT_SRC) -I$(WATT_ROOT)/inc -Idos/watt32 -I$(DOS_OBJ)/watt32 \
+               -include dos/watt32/config.h
 
 $(DOS_OBJ)/libwatt.a: $(WATT_OBJS)
 	rm -f $@
 	$(DOS_AR) rcs $@ $^
 
-$(DOS_OBJ)/watt32/%.o: $(WATT_SRC)/%.c $(DOS_OBJ)/watt32/build/djgpp/cflags.h
+$(DOS_OBJ)/watt32/%.o: $(WATT_SRC)/%.c $(DOS_OBJ)/watt32/build/djgpp/cflags.h \
+                       dos/watt32/config.h
 	@$(DOS_CC) $(WATT_CFLAGS) -c -o $@ $<
-
-$(DOS_OBJ)/watt32/noidna.o: dos/watt32/noidna.c
-	@mkdir -p $(dir $@)
-	$(DOS_CC) $(WATT_CFLAGS) -c -o $@ $<
 
 # The real-mode packet receiver (USE_FAST_PKT), assembled and turned into a
 # C byte array for pcpkt2.c (what Watt-32's bin2c does).
@@ -152,7 +149,7 @@ $(DOS_OBJ)/watt32/pkt_stub.h: $(WATT_SRC)/asmpkt.nas
 	od -An -v -tu1 $(DOS_OBJ)/watt32/asmpkt.bin | \
 	    sed -e 's/^ *//' -e 's/  */,/g' -e 's/$$/,/' > $@
 
-$(DOS_OBJ)/watt32/%.o: $(WATT_SRC)/%.S
+$(DOS_OBJ)/watt32/%.o: $(WATT_SRC)/%.S dos/watt32/config.h
 	@mkdir -p $(dir $@)
 	$(DOS_CC) $(WATT_CFLAGS) -c -o $@ $<
 

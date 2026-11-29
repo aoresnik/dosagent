@@ -6,6 +6,12 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+### Changed
+- DOSAGENT.EXE is about 250 KB smaller again (745 KB to 495 KB): the
+  Watt-32 features it doesn't use (IPv6, gzip, packet tracing, multicast,
+  TFTP, RARP, loopback, statistics, message translation and others) are no
+  longer built in, and Watt-32 is compiled for size.
+
 ## [0.1beta3] - 2026-11-28
 
 ### Added
