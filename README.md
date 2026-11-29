@@ -225,9 +225,9 @@ recently used first, and asks which one to continue; Enter picks the top
 one:
 
 ```
-  #  Name      Last used    Size  Title
-  1  26112603  11-26 14:03    12K  Turbo Pascal word count
-  2  26112501  11-25 22:40     3K  Install the ANSI driver in C:\PKG\NANSI.ZIP
+  #  Name      Last used         Size   Title
+  1  26112603  2026-11-26 14:03    12K  Turbo Pascal word count
+  2  26112501  2026-11-25 22:40     3K  Install the ANSI driver from C:\PKG
 ```
 
 `DOSAGENT -r 26112501` or `/resume 26112501` continues a session by name.

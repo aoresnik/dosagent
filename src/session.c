@@ -442,13 +442,13 @@ static int pick(char *path, size_t n)
     shown = rows > 10 ? (size_t)rows - 5 : 5;
     if (shown > count)
         shown = count;
-    width = cols - 36;  /* a full last column would wrap */
-    printf("  #  Name      Last used    Size  Title\n");
+    width = cols - 41;  /* a full last column would wrap */
+    printf("  #  Name      Last used         Size   Title\n");
     for (i = 0; i < shown; i++) {
-        char when[16], size[24];
+        char when[24], size[24];
         buf_t t;
         long k = (list[i].size + 1023) / 1024;
-        strftime(when, sizeof when, "%m-%d %H:%M", localtime(&list[i].mtime));
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M", localtime(&list[i].mtime));
         if (k < 1000)
             snprintf(size, sizeof size, "%ldK", k);
         else
