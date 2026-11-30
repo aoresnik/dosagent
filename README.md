@@ -4,7 +4,8 @@ An agentic LLM harness for MS-DOS: you type a request, Claude (or a local
 model server) runs commands and reads and edits files on the DOS machine
 through tools, and you approve each action. It talks to the Anthropic
 Messages API directly over HTTP(S): packet driver, then Watt-32 TCP/IP,
-then BearSSL TLS 1.2. No proxy needed.
+then BearSSL TLS 1.2. No proxy needed, though one can help on a slow PC
+(see "HTTPS on a slow PC").
 
 Target: 386 or better, 4 MB RAM, DOS 5+ (or FreeDOS), a packet driver.
 Built with DJGPP, so it runs in 32-bit protected mode under CWSDPMI and
@@ -121,6 +122,43 @@ are checked against it. The clock is taken as UTC unless `TZ` is set (for
 example `SET TZ=CET-1`). If the clock can't be fixed, set `tls_date` in
 `DOSAGENT.CFG` to today's date.
 
+### HTTPS on a slow PC
+
+TLS is slow on a real 386. The first request to the Anthropic API took
+about 35 seconds there, most of it public-key arithmetic for the
+handshake and for checking the server's certificate; later requests
+resume the TLS session and are fast. The server gives up if the client
+takes more than 15 seconds to answer during the handshake, and DOSAGENT
+does the slowest part after the handshake to stay within that. A change
+on the server side, such as a different certificate chain or a shorter
+time limit, could make the first request slow again or make it fail.
+
+If that happens, run a proxy on another machine on your LAN that talks
+HTTPS to the API and plain HTTP to DOSAGENT. It must send
+`Host: api.anthropic.com` and use `api.anthropic.com` as the TLS server
+name, because the API rejects requests addressed to the proxy's own
+name. With nginx, for example (this configuration has not been tested
+yet):
+
+```
+server {
+    listen 8080;
+    location / {
+        proxy_pass https://api.anthropic.com;
+        proxy_set_header Host api.anthropic.com;
+        proxy_ssl_server_name on;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+    }
+}
+```
+
+`proxy_buffering off` passes streamed replies on as they arrive. Then set
+`tls=0`, `host=` the proxy machine's address and `port=8080` in
+`DOSAGENT.CFG`; `CACERT.PEM` is not needed. Requests from DOSAGENT to
+the proxy, including the API key, are then unencrypted on your LAN.
+
 ### Local models (llama.cpp)
 
 `llama-server` from llama.cpp serves the same Messages API at
@@ -194,9 +232,10 @@ Things to know:
   capture instead of output redirection; the model asks for it.
 - The whole conversation is resent every turn. Use `/clear` when it gets
   long.
-- On a real 386, the first HTTPS connection takes about 40 seconds,
-  mostly to check the server's certificate; later requests reuse the
-  session.
+- On a real 386, the first request to the Anthropic API took about 35
+  seconds, mostly for the TLS handshake and the certificate check; later
+  requests reuse the TLS session and are fast. See "HTTPS on a slow PC"
+  above if it fails.
 - The first start with a new `CACERT.PEM` decodes all its certificates,
   which takes most of a minute on a 386. DOSAGENT saves the result as
   `CACERT.TAC` next to it, so later starts are quick. Replacing
