@@ -196,6 +196,10 @@ Things to know:
   long.
 - On a real 386, the first HTTPS connection takes a while; later requests
   reuse the session.
+- The first start with a new `CACERT.PEM` decodes all its certificates,
+  which takes most of a minute on a 386. DOSAGENT saves the result as
+  `CACERT.TAC` next to it, so later starts are quick. Replacing
+  `CACERT.PEM` makes it decode the file again.
 
 ## License
 

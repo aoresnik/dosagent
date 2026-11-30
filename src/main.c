@@ -548,12 +548,12 @@ int main(int argc, char **argv)
     if (!cfg.api_key[0])
         printf("warning: no api_key in DOSAGENT.CFG or ANTHROPIC_API_KEY.\n");
     if (cfg.tls) {
-        int n;
+        int n, cached;
         resolve_file(cfg.cacert, sizeof cfg.cacert, argv[0]);
-        n = tls_load_ca_file(cfg.cacert);
+        n = tls_load_ca_file(cfg.cacert, &cached);
         if (n <= 0)
             die("cannot load CA certificates from %s", cfg.cacert);
-        printf("Loaded %d CA certificates.\n", n);
+        printf("Loaded %d CA certificates%s.\n", n, cached ? " (cached)" : "");
         if (cfg.tls_date[0]) {
             days = parse_date_days(cfg.tls_date);
             if (days <= 0)

@@ -47,7 +47,9 @@ port=443
 path=/v1/messages
 tls=1
 
-# PEM bundle of trusted root CAs (e.g. curl's cacert.pem).
+# PEM bundle of trusted root CAs (e.g. curl's cacert.pem). The decoded
+# certificates are saved next to it with the extension .TAC, which makes
+# later starts much faster; it needs a writable directory.
 cacert=CACERT.PEM
 
 # If the machine's clock is wrong, certificate dates are checked against

@@ -33,7 +33,10 @@ int conn_flush(conn_t *c);
 void conn_close(conn_t *c);
 
 /* TLS setup. */
-int tls_load_ca_file(const char *path); /* returns number of anchors */
+/* Loads the trust anchors from a PEM file, or from the cache of them that
+ * the first load writes next to it (.TAC; see net.c). Returns the number
+ * of anchors, or <= 0 after printing why; *cached says which was used. */
+int tls_load_ca_file(const char *path, int *cached);
 /* Mix bytes into the entropy pool (keystroke timings etc.). */
 void tls_add_entropy(const void *data, size_t n);
 /* Persisted seed so entropy accumulates across runs. */

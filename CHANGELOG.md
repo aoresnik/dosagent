@@ -6,6 +6,11 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+### Added
+- The decoded CA certificates are saved as `CACERT.TAC` next to
+  `CACERT.PEM`, so only the first start decodes the bundle (most of a
+  minute on a 386). The cache is rebuilt when `CACERT.PEM` changes.
+
 ### Changed
 - DOSAGENT.EXE is about 250 KB smaller again (745 KB to 495 KB): the
   Watt-32 features it doesn't use (IPv6, gzip, packet tracing, multicast,

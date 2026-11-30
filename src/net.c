@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #ifdef __DJGPP__
 #include <tcp.h>
@@ -178,7 +179,7 @@ static void add_anchor_der(const unsigned char *der, size_t len)
     n_anchors++;
 }
 
-int tls_load_ca_file(const char *path)
+static int load_pem(const char *path)
 {
     br_pem_decoder_context pc;
     FILE *f;
@@ -244,6 +245,207 @@ int tls_load_ca_file(const char *path)
                         "none usable (first error %d)\n", path, bytes, seen,
                 first_anchor_err);
     return (int)n_anchors;
+}
+
+/* Trust anchor cache. Decoding a full CA bundle takes most of a minute on
+ * a 386, so the decoded anchors are saved next to the PEM file (same name,
+ * extension .TAC) and read back on later runs. The cache records the PEM's
+ * size and modification time and is rebuilt when either changes. Integers
+ * are little-endian. Layout: magic, PEM size (4), PEM mtime (4), count (4),
+ * then per anchor: flags (1), key type (1), DN length (2), DN, and for RSA
+ * n length (2), n, e length (2), e; for EC curve (1), q length (2), q. */
+static const char tac_magic[8] = "DAGTAC1\n";
+
+static void cache_path(char *out, size_t n, const char *pem)
+{
+    const char *dot = NULL, *p;
+    for (p = pem; *p; p++) {
+        if (*p == '.')
+            dot = p;
+        else if (*p == '/' || *p == '\\')
+            dot = NULL;
+    }
+    snprintf(out, n, "%.*s.TAC", (int)(dot ? (size_t)(dot - pem) : strlen(pem)),
+             pem);
+}
+
+static void put16(buf_t *b, size_t v)
+{
+    buf_putc(b, (char)(v & 0xFF));
+    buf_putc(b, (char)((v >> 8) & 0xFF));
+}
+
+static void put32(buf_t *b, uint32_t v)
+{
+    put16(b, v & 0xFFFF);
+    put16(b, v >> 16);
+}
+
+static void put_bytes16(buf_t *b, const unsigned char *d, size_t n)
+{
+    put16(b, n);
+    buf_append(b, (const char *)d, n);
+}
+
+static void save_cache(const char *path, uint32_t size, uint32_t mtime)
+{
+    buf_t b;
+    size_t i;
+    FILE *f;
+    int ok;
+
+    buf_init(&b);
+    buf_append(&b, tac_magic, sizeof tac_magic);
+    put32(&b, size);
+    put32(&b, mtime);
+    put32(&b, (uint32_t)n_anchors);
+    for (i = 0; i < n_anchors; i++) {
+        const br_x509_trust_anchor *ta = &anchors[i];
+        buf_putc(&b, (char)ta->flags);
+        buf_putc(&b, (char)ta->pkey.key_type);
+        put_bytes16(&b, ta->dn.data, ta->dn.len);
+        if (ta->pkey.key_type == BR_KEYTYPE_RSA) {
+            put_bytes16(&b, ta->pkey.key.rsa.n, ta->pkey.key.rsa.nlen);
+            put_bytes16(&b, ta->pkey.key.rsa.e, ta->pkey.key.rsa.elen);
+        } else {
+            buf_putc(&b, (char)ta->pkey.key.ec.curve);
+            put_bytes16(&b, ta->pkey.key.ec.q, ta->pkey.key.ec.qlen);
+        }
+    }
+    f = fopen(path, "wb");
+    ok = f && fwrite(b.p, 1, b.len, f) == b.len;
+    if (f && fclose(f) != 0)
+        ok = 0;
+    if (!ok) {
+        fprintf(stderr, "Cannot write %s: %s. The certificates will be "
+                        "decoded again next time.\n", path, strerror(errno));
+        remove(path);
+    }
+    buf_free(&b);
+}
+
+/* Reader over the cache file's bytes; ok drops to 0 on a short read. */
+typedef struct {
+    unsigned char *p, *end;
+    int ok;
+} rd_t;
+
+static uint32_t get_n(rd_t *r, int bytes)
+{
+    uint32_t v = 0;
+    int i;
+    if (r->end - r->p < bytes) {
+        r->ok = 0;
+        return 0;
+    }
+    for (i = 0; i < bytes; i++)
+        v |= (uint32_t)r->p[i] << (8 * i);
+    r->p += bytes;
+    return v;
+}
+
+static unsigned char *get_bytes16(rd_t *r, size_t *len)
+{
+    unsigned char *d;
+    *len = get_n(r, 2);
+    if (!r->ok || (size_t)(r->end - r->p) < *len) {
+        r->ok = 0;
+        return NULL;
+    }
+    d = r->p;
+    r->p += *len;
+    return d;
+}
+
+/* Fills anchors from the cache if it matches the PEM file. The anchors
+ * point into the file's bytes, which are kept for the rest of the run. */
+static int load_cache(const char *path, uint32_t size, uint32_t mtime)
+{
+    FILE *f = fopen(path, "rb");
+    long len;
+    unsigned char *data;
+    uint32_t count, i;
+    rd_t r;
+
+    if (!f)
+        return 0;
+    if (fseek(f, 0, SEEK_END) != 0 || (len = ftell(f)) < 20 ||
+        fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return 0;
+    }
+    data = xmalloc((size_t)len);
+    if (fread(data, 1, (size_t)len, f) != (size_t)len ||
+        memcmp(data, tac_magic, sizeof tac_magic) != 0) {
+        fclose(f);
+        free(data);
+        return 0;
+    }
+    fclose(f);
+    r.p = data + sizeof tac_magic;
+    r.end = data + len;
+    r.ok = 1;
+    if (get_n(&r, 4) != size || get_n(&r, 4) != mtime) {
+        free(data);
+        return 0;
+    }
+    count = get_n(&r, 4);
+    if (count == 0 || count > (uint32_t)len) {
+        free(data);
+        return 0;
+    }
+    anchors = xmalloc(count * sizeof *anchors);
+    cap_anchors = count;
+    for (i = 0; i < count && r.ok; i++) {
+        br_x509_trust_anchor *ta = &anchors[i];
+        memset(ta, 0, sizeof *ta);
+        ta->flags = get_n(&r, 1);
+        ta->pkey.key_type = (unsigned char)get_n(&r, 1);
+        ta->dn.data = get_bytes16(&r, &ta->dn.len);
+        if (ta->pkey.key_type == BR_KEYTYPE_RSA) {
+            ta->pkey.key.rsa.n = get_bytes16(&r, &ta->pkey.key.rsa.nlen);
+            ta->pkey.key.rsa.e = get_bytes16(&r, &ta->pkey.key.rsa.elen);
+        } else if (ta->pkey.key_type == BR_KEYTYPE_EC) {
+            ta->pkey.key.ec.curve = (int)get_n(&r, 1);
+            ta->pkey.key.ec.q = get_bytes16(&r, &ta->pkey.key.ec.qlen);
+        } else {
+            r.ok = 0;
+        }
+    }
+    if (!r.ok || r.p != r.end) {
+        free(anchors);
+        anchors = NULL;
+        cap_anchors = 0;
+        free(data);
+        return 0;
+    }
+    n_anchors = count;
+    return 1;
+}
+
+int tls_load_ca_file(const char *path, int *cached)
+{
+    struct stat st;
+    char tac[512];
+    int n;
+
+    *cached = 0;
+    if (stat(path, &st) != 0) {
+        fprintf(stderr, "Cannot open %s: %s\n", path, strerror(errno));
+        return -1;
+    }
+    cache_path(tac, sizeof tac, path);
+    if (load_cache(tac, (uint32_t)st.st_size, (uint32_t)st.st_mtime)) {
+        *cached = 1;
+        return (int)n_anchors;
+    }
+    printf("Reading CA certificates from %s (slow the first time)...\n",
+           path);
+    fflush(stdout);
+    n = load_pem(path);
+    if (n > 0)
+        save_cache(tac, (uint32_t)st.st_size, (uint32_t)st.st_mtime);
+    return n;
 }
 
 static const char *tls_error_name(int err)
