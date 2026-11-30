@@ -124,6 +124,9 @@ static unsigned char *memdup(const void *p, size_t n)
     return d;
 }
 
+/* BearSSL's error for the first certificate add_anchor_der rejected. */
+static int first_anchor_err;
+
 /* Turn one DER certificate into a trust anchor (its key and subject DN). */
 static void add_anchor_der(const unsigned char *der, size_t len)
 {
@@ -137,6 +140,11 @@ static void add_anchor_der(const unsigned char *der, size_t len)
     br_x509_decoder_push(&dc, der, len);
     pk = br_x509_decoder_get_pkey(&dc);
     if (!pk || br_x509_decoder_last_error(&dc) != 0) {
+        if (!first_anchor_err) {
+            first_anchor_err = br_x509_decoder_last_error(&dc);
+            if (!first_anchor_err)
+                first_anchor_err = -1; /* decoded, but no key */
+        }
         buf_free(&dn);
         return;
     }
@@ -177,16 +185,20 @@ int tls_load_ca_file(const char *path)
     buf_t der;
     unsigned char chunk[512];
     size_t got;
-    int in_cert = 0;
+    int in_cert = 0, seen = 0;
+    long bytes = 0;
 
     f = fopen(path, "rb");
-    if (!f)
+    if (!f) {
+        fprintf(stderr, "Cannot open %s: %s\n", path, strerror(errno));
         return -1;
+    }
     buf_init(&der);
     br_pem_decoder_init(&pc);
     for (;;) {
         const unsigned char *p = chunk;
         got = fread(chunk, 1, sizeof chunk, f);
+        bytes += (long)got;
         if (got == 0) {
             /* A final newline makes the decoder notice a trailing END line. */
             chunk[0] = '\n';
@@ -207,8 +219,10 @@ int tls_load_ca_file(const char *path)
                 break;
             }
             case BR_PEM_END_OBJ:
-                if (in_cert)
+                if (in_cert) {
+                    seen++;
                     add_anchor_der((unsigned char *)der.p, der.len);
+                }
                 in_cert = 0;
                 break;
             case BR_PEM_ERROR:
@@ -218,11 +232,17 @@ int tls_load_ca_file(const char *path)
                 break;
             }
         }
-        if (feof(f))
+        if (feof(f) || ferror(f))
             break;
     }
+    if (ferror(f))
+        fprintf(stderr, "Read error in %s: %s\n", path, strerror(errno));
     fclose(f);
     buf_free(&der);
+    if (n_anchors == 0)
+        fprintf(stderr, "%s: read %ld bytes, found %d certificates, "
+                        "none usable (first error %d)\n", path, bytes, seen,
+                first_anchor_err);
     return (int)n_anchors;
 }
 
