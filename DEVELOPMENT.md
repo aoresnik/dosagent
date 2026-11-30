@@ -10,6 +10,8 @@ src/main.c      REPL, config, system prompt, agent loop, approvals
 src/api.c       request building, SSE stream parsing, history
 src/http.c      HTTP/1.1 client (keep-alive, chunked)
 src/net.c       sockets (BSD on host, Watt-32 on DOS) + BearSSL TLS
+src/tlsfast.c   TLS speed-ups for a 386: trust anchor cache, deferred
+                certificate chain check
 src/tools.c     run_command, read_file, write_file, edit_file, list_dir,
                 read_screen (DOS only)
 src/json.c      small JSON DOM parser and writer
@@ -163,7 +165,7 @@ too. For scripted runs, use `run.sh -headless` with `qemuctl.py`
   The full check (x509_minimal: chain, host name, dates, key usage) then
   runs before anything is sent; if it took long, DOSAGENT reconnects and
   resumes the checked session. A failed check is never resumed. See
-  `conn_open` in `src/net.c`.
+  `src/tlsfast.c` and `conn_open` in `src/net.c`.
 - `make bench` builds `ECBENCH.EXE` (`tools/ecbench.c`), which times
   BearSSL's public-key code. On a 386 the 32-bit (m31/i31) versions were
   fastest throughout.

@@ -13,7 +13,7 @@ DJGPP_PREFIX ?= i586-pc-msdosdjgpp-
 WATT_ROOT    ?= third_party/watt32
 BEARSSL      := third_party/bearssl
 
-SRCS := src/main.c src/api.c src/http.c src/net.c src/tools.c \
+SRCS := src/main.c src/api.c src/http.c src/net.c src/tlsfast.c src/tools.c \
         src/json.c src/buf.c src/charset.c src/platform.c
 BEARSSL_SRCS := $(shell find $(BEARSSL)/src -name '*.c')
 
