@@ -494,9 +494,8 @@ static int check_time(void *ctx, uint32_t nb_days, uint32_t nb_secs,
     return r;
 }
 
-static void report_tls_error(void)
+static void report_tls_code(int err)
 {
-    int err = br_ssl_engine_last_error(&cc.eng);
     const char *name;
     if (err == 0)
         return;
@@ -517,6 +516,149 @@ static void report_tls_error(void)
         fprintf(stderr, "TLS error: %s\n", name);
     else
         fprintf(stderr, "TLS error code %d\n", err);
+}
+
+static void report_tls_error(void)
+{
+    report_tls_code(br_ssl_engine_last_error(&cc.eng));
+}
+
+/* ------------------------------------------------- deferred chain check
+ * A server closes the connection if the client takes more than about 15
+ * seconds to answer during the handshake (api.anthropic.com: 15 s), and
+ * a 386 needs over 30 s for the public-key work of a full handshake, most
+ * of it to check the certificate chain (a P-384 signature alone takes 22
+ * s). So during the handshake this X.509 class only saves the server's
+ * certificates and hands BearSSL the server certificate's key, which the
+ * key exchange signature is checked against. Once the handshake is done,
+ * but before anything is sent, conn_open runs the real check
+ * (x509_minimal, with host name and dates) over the saved certificates.
+ * If that took too long and the server has hung up, it reconnects and
+ * resumes the session, which needs no public-key work. Only ECDHE suites
+ * are offered, so the server's key must be allowed for signing, and the
+ * real check enforces that afterwards. */
+typedef struct {
+    const br_x509_class *vtable;
+    buf_t certs;               /* each certificate: 4-byte length, DER */
+    size_t n_certs;
+    br_x509_decoder_context dc; /* decodes the first (server) certificate */
+    char server_name[256];
+    int has_name;
+    int pending;               /* a chain arrived and is not checked yet */
+} defer_ctx;
+
+static defer_ctx dfr;
+
+static void dfr_start_chain(const br_x509_class **ctx, const char *name)
+{
+    (void)ctx;
+    buf_clear(&dfr.certs);
+    dfr.n_certs = 0;
+    dfr.has_name = name != NULL;
+    snprintf(dfr.server_name, sizeof dfr.server_name, "%s", name ? name : "");
+    dfr.pending = 1;
+}
+
+static void dfr_start_cert(const br_x509_class **ctx, uint32_t len)
+{
+    unsigned char hdr[4];
+    (void)ctx;
+    hdr[0] = (unsigned char)(len >> 24);
+    hdr[1] = (unsigned char)(len >> 16);
+    hdr[2] = (unsigned char)(len >> 8);
+    hdr[3] = (unsigned char)len;
+    buf_append(&dfr.certs, (const char *)hdr, 4);
+    if (dfr.n_certs == 0)
+        br_x509_decoder_init(&dfr.dc, NULL, NULL);
+}
+
+static void dfr_append(const br_x509_class **ctx, const unsigned char *buf,
+                       size_t len)
+{
+    (void)ctx;
+    buf_append(&dfr.certs, (const char *)buf, len);
+    if (dfr.n_certs == 0)
+        br_x509_decoder_push(&dfr.dc, buf, len);
+}
+
+static void dfr_end_cert(const br_x509_class **ctx)
+{
+    (void)ctx;
+    dfr.n_certs++;
+}
+
+static unsigned dfr_end_chain(const br_x509_class **ctx)
+{
+    (void)ctx;
+    if (dfr.n_certs == 0)
+        return BR_ERR_X509_EMPTY_CHAIN;
+    if (!br_x509_decoder_get_pkey(&dfr.dc))
+        return br_x509_decoder_last_error(&dfr.dc) ?
+               (unsigned)br_x509_decoder_last_error(&dfr.dc) :
+               BR_ERR_X509_UNSUPPORTED;
+    return 0;
+}
+
+static const br_x509_pkey *dfr_get_pkey(const br_x509_class *const *ctx,
+                                        unsigned *usages)
+{
+    (void)ctx;
+    if (usages)
+        *usages = BR_KEYTYPE_SIGN;
+    return br_x509_decoder_get_pkey(&dfr.dc);
+}
+
+static const br_x509_class dfr_vtable = {
+    sizeof(defer_ctx), dfr_start_chain, dfr_start_cert, dfr_append,
+    dfr_end_cert, dfr_end_chain, dfr_get_pkey
+};
+
+static int same_key(const br_x509_pkey *a, const br_x509_pkey *b)
+{
+    if (!a || !b || a->key_type != b->key_type)
+        return 0;
+    if (a->key_type == BR_KEYTYPE_RSA)
+        return a->key.rsa.nlen == b->key.rsa.nlen &&
+               a->key.rsa.elen == b->key.rsa.elen &&
+               memcmp(a->key.rsa.n, b->key.rsa.n, a->key.rsa.nlen) == 0 &&
+               memcmp(a->key.rsa.e, b->key.rsa.e, a->key.rsa.elen) == 0;
+    return a->key.ec.curve == b->key.ec.curve &&
+           a->key.ec.qlen == b->key.ec.qlen &&
+           memcmp(a->key.ec.q, b->key.ec.q, a->key.ec.qlen) == 0;
+}
+
+/* The real check of the saved chain. 0 if the server is trusted, else a
+ * BearSSL error code. */
+static int check_deferred_chain(void)
+{
+    const br_x509_class **x = &xc.vtable;
+    const unsigned char *p = (const unsigned char *)dfr.certs.p;
+    size_t off = 0;
+    unsigned err, usages = 0;
+    const br_x509_pkey *pk;
+
+    dfr.pending = 0;
+    (*x)->start_chain(x, dfr.has_name ? dfr.server_name : NULL);
+    while (off + 4 <= dfr.certs.len) {
+        uint32_t len = ((uint32_t)p[off] << 24) | ((uint32_t)p[off + 1] << 16) |
+                       ((uint32_t)p[off + 2] << 8) | p[off + 3];
+        off += 4;
+        if (len > dfr.certs.len - off)
+            return BR_ERR_X509_TRUNCATED;
+        (*x)->start_cert(x, len);
+        (*x)->append(x, p + off, len);
+        (*x)->end_cert(x);
+        off += len;
+    }
+    err = (*x)->end_chain(x);
+    if (err)
+        return (int)err;
+    pk = (*x)->get_pkey(x, &usages);
+    if (!(usages & BR_KEYTYPE_SIGN))
+        return BR_ERR_X509_FORBIDDEN_KEY_USAGE;
+    if (!same_key(pk, br_x509_decoder_get_pkey(&dfr.dc)))
+        return BR_ERR_X509_UNEXPECTED;
+    return 0;
 }
 
 /* ---------------------------------------------------------------- sockets */
@@ -643,7 +785,30 @@ static int tls_setup(const char *host)
             net_fatal = 1;
             return -1;
         }
+        static const uint16_t suites[] = {
+            BR_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+            BR_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+            BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+            BR_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_128_CCM,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_256_CCM,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256,
+            BR_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA384,
+            BR_TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA,
+            BR_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+            BR_TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA,
+            BR_TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA
+        };
         br_ssl_client_init_full(&cc, &xc, anchors, n_anchors);
+        br_ssl_engine_set_suites(&cc.eng, suites,
+                                 sizeof suites / sizeof suites[0]);
+        dfr.vtable = &dfr_vtable;
+        buf_init(&dfr.certs);
+        br_ssl_engine_set_x509(&cc.eng, &dfr.vtable);
         br_ssl_engine_set_buffer(&cc.eng, iobuf, sizeof iobuf, 1);
         tls_ready = 1;
     }
@@ -670,28 +835,79 @@ static int tls_setup(const char *host)
     return 0;
 }
 
+/* Connects and, for TLS, completes the handshake. Returns 1 if the server
+ * sent a certificate chain that still has to be checked, 0 if not (the
+ * session was resumed), -1 on failure. */
+static int open_tls(conn_t *c, const char *host, int port)
+{
+    c->fd = tcp_connect(host, port);
+    if (c->fd < 0)
+        return -1;
+    if (tls_setup(host) < 0)
+        goto fail;
+    br_sslio_init(&c->ioc, &cc.eng, sock_read_cb, &c->fd, sock_write_cb,
+                  &c->fd);
+    dfr.pending = 0;
+    if (br_sslio_flush(&c->ioc) < 0) {
+        if (!net_abort)
+            report_tls_error();
+        goto fail;
+    }
+    return dfr.pending;
+fail:
+    net_closesocket(c->fd);
+    c->fd = -1;
+    return -1;
+}
+
 conn_t *conn_open(const char *host, int port, int use_tls)
 {
     conn_t *c;
-    int fd;
+    int rc, err, tries;
+    time_t t0;
 
     net_abort = 0;
     net_fatal = 0;
-    fd = tcp_connect(host, port);
-    if (fd < 0)
-        return NULL;
     c = xmalloc(sizeof *c);
     memset(c, 0, sizeof *c);
-    c->fd = fd;
     c->tls = use_tls;
-    if (use_tls) {
-        if (tls_setup(host) < 0) {
-            net_closesocket(fd);
+    if (!use_tls) {
+        c->fd = tcp_connect(host, port);
+        if (c->fd < 0) {
             free(c);
             return NULL;
         }
-        br_sslio_init(&c->ioc, &cc.eng, sock_read_cb, &c->fd, sock_write_cb,
-                      &c->fd);
+        return c;
+    }
+    for (tries = 0;; tries++) {
+        t0 = time(NULL);
+        rc = open_tls(c, host, port);
+        if (rc <= 0)
+            break;
+        if (time(NULL) - t0 > 2) {
+            printf("[checking the server's certificate...]\n");
+            fflush(stdout);
+        }
+        t0 = time(NULL);
+        err = check_deferred_chain();
+        if (err) {
+            last_host[0] = 0; /* never resume this session */
+            report_tls_code(err);
+            net_fatal = 1;
+            rc = -1;
+            break;
+        }
+        /* A slow check leaves an idle connection the server may have
+         * closed: reconnect, resuming the session just checked. */
+        if (time(NULL) - t0 < 5 || tries > 0)
+            break;
+        net_closesocket(c->fd);
+    }
+    if (rc < 0) {
+        if (c->fd >= 0)
+            net_closesocket(c->fd);
+        free(c);
+        return NULL;
     }
     return c;
 }

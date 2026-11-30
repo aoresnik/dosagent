@@ -22,6 +22,11 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
   that doesn't match DIR).
 
 ### Fixed
+- HTTPS to api.anthropic.com failed on a real 386 with "TLS error: I/O
+  error": the server gives up after 15 seconds, and checking its
+  certificates takes about 27 seconds on a 386. The certificates are now
+  checked after the handshake, and DOSAGENT then reconnects and resumes
+  the session. Only ECDHE cipher suites are offered now.
 - A read error in CACERT.PEM made DOSAGENT hang at startup.
 
 ## [0.1beta3] - 2026-11-28

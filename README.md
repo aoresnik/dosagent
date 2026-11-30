@@ -194,8 +194,9 @@ Things to know:
   capture instead of output redirection; the model asks for it.
 - The whole conversation is resent every turn. Use `/clear` when it gets
   long.
-- On a real 386, the first HTTPS connection takes a while; later requests
-  reuse the session.
+- On a real 386, the first HTTPS connection takes about 40 seconds,
+  mostly to check the server's certificate; later requests reuse the
+  session.
 - The first start with a new `CACERT.PEM` decodes all its certificates,
   which takes most of a minute on a 386. DOSAGENT saves the result as
   `CACERT.TAC` next to it, so later starts are quick. Replacing

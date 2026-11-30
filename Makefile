@@ -84,6 +84,14 @@ $(DOS_OBJ)/DOSAGENT.EXE: $(DOS_APP_OBJS) $(DOS_OBJ)/libbearssl.a \
 	    $(DOS_OBJ)/libwatt.a -lemu
 	$(DJGPP_PREFIX)strip $@
 
+# ECBENCH.EXE times BearSSL's public-key code (tools/ecbench.c).
+bench: $(DOS_OBJ)/ECBENCH.EXE
+
+$(DOS_OBJ)/ECBENCH.EXE: tools/ecbench.c $(DOS_OBJ)/libbearssl.a
+	$(DOS_CC) -std=gnu99 -O2 $(DOS_ARCH) $(DOS_BR_DEFS) -I$(BEARSSL)/inc \
+	    -o $@ $< $(DOS_OBJ)/libbearssl.a -lemu
+	$(DJGPP_PREFIX)strip $@
+
 # CWSDPMI is not in git: the binary distribution is downloaded once and
 # checked against a known hash.
 CWSDPMI_ZIP    := third_party/cwsdpmi/csdpmi7b.zip
@@ -205,4 +213,4 @@ dist: $(DOS_OBJ)/DOSAGENT.EXE $(DOS_OBJ)/CWSDPMI.EXE $(DOS_OBJ)/CWSDPMI.DOC \
 clean:
 	rm -rf build
 
-.PHONY: host dos dist clean
+.PHONY: host dos bench dist clean

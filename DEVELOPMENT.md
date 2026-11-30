@@ -18,7 +18,8 @@ src/platform.c  DOS vs POSIX: keyboard, screen, entropy
 dos/watt32/     generated Watt-32 errno files (see Building)
 dist/           files that only go into the release archive
 tools/          version.sh: version and archive name from the git tag;
-                relnotes.sh: release notes from CHANGELOG.md
+                relnotes.sh: release notes from CHANGELOG.md;
+                ecbench.c: BearSSL public-key benchmark (make bench)
 test/           mock API server, QEMU + FreeDOS test machine
 .github/        GitHub Actions workflow that builds releases
 ```
@@ -152,8 +153,20 @@ too. For scripted runs, use `run.sh -headless` with `qemuctl.py`
 ## Design notes and limitations
 
 **TLS**
-- BearSSL, TLS 1.2 only. Session resumption avoids a full key exchange on
-  reconnects.
+- BearSSL, TLS 1.2 only, ECDHE cipher suites only. Session resumption
+  avoids a full key exchange on reconnects.
+- The certificate chain is checked after the handshake, not during it.
+  api.anthropic.com closes a connection whose client takes over 15 s to
+  answer, and on a 386 the chain check alone takes about 27 s (a P-384
+  signature 22 s, a P-256 one 4.7 s). During the handshake only the key
+  exchange signature is checked, against the server certificate's key.
+  The full check (x509_minimal: chain, host name, dates, key usage) then
+  runs before anything is sent; if it took long, DOSAGENT reconnects and
+  resumes the checked session. A failed check is never resumed. See
+  `conn_open` in `src/net.c`.
+- `make bench` builds `ECBENCH.EXE` (`tools/ecbench.c`), which times
+  BearSSL's public-key code. On a 386 the 32-bit (m31/i31) versions were
+  fastest throughout.
 - Certificate dates are checked against the DOS clock. If the check fails,
   the error shows the certificate's dates and the connection is not
   retried.
