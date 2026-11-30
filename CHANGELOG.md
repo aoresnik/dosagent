@@ -6,6 +6,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+## [0.1beta4] - 2026-11-30
+
 ### Added
 - The decoded CA certificates are saved as `CACERT.TAC` next to
   `CACERT.PEM`, so only the first start decodes the bundle (most of a
@@ -20,6 +22,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
   opened, or how many bytes and certificates it read and BearSSL's error
   for the first certificate it rejected (a damaged copy shows up as a size
   that doesn't match DIR).
+- README.md explains why HTTPS is slow on a 386 (about 35 seconds for the
+  first request) and how a proxy on the LAN can take TLS off its hands.
 
 ### Fixed
 - HTTPS to api.anthropic.com failed on a real 386 with "TLS error: I/O
@@ -100,7 +104,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - Release archive with CWSDPMI, a CA bundle, and a WATTCP.CFG set up for
   DHCP.
 
-[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1beta3...HEAD
+[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1beta4...HEAD
+[0.1beta4]: https://github.com/aoresnik/dosagent/compare/v0.1beta3...v0.1beta4
 [0.1beta3]: https://github.com/aoresnik/dosagent/compare/v0.1beta2...v0.1beta3
 [0.1beta2]: https://github.com/aoresnik/dosagent/compare/v0.1beta...v0.1beta2
 [0.1beta]: https://github.com/aoresnik/dosagent/compare/v0.1alpha3...v0.1beta
