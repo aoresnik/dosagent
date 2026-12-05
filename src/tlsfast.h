@@ -8,12 +8,14 @@
 #include "bearssl.h"
 
 /* Trust anchor cache: the anchors decoded from a PEM file, saved next to
- * it with the extension .TAC. tac_load returns 1 and the anchors if the
- * cache matches the PEM file's size and modification time, else 0.
- * tac_save writes it, and says so if it can't. */
-int tac_load(const char *pem, br_x509_trust_anchor **anchors, size_t *n);
-void tac_save(const char *pem, const br_x509_trust_anchor *anchors,
-              size_t n);
+ * it with the extension .TAC. size and mtime are the PEM file's (from
+ * stat). tac_load returns 1 and the anchors if the cache was made from a
+ * PEM file with the same size and modification time, else 0. tac_save
+ * writes it, and says so if it can't. */
+int tac_load(const char *pem, uint32_t size, uint32_t mtime,
+             br_x509_trust_anchor **anchors, size_t *n);
+void tac_save(const char *pem, uint32_t size, uint32_t mtime,
+              const br_x509_trust_anchor *anchors, size_t n);
 
 /* Deferred chain check. dfr_install offers only ECDHE suites and puts an
  * X.509 class in the engine that saves the server's chain instead of

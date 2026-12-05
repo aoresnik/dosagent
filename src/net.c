@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #ifdef __DJGPP__
 #include <tcp.h>
@@ -255,16 +256,16 @@ static int load_pem(const char *path)
 
 int tls_load_ca_file(const char *path, int *cached)
 {
-    FILE *f;
+    struct stat st;
     int n;
 
     *cached = 0;
-    if ((f = fopen(path, "rb")) == NULL) {
+    if (stat(path, &st) != 0) {
         fprintf(stderr, "Cannot open %s: %s\n", path, strerror(errno));
         return -1;
     }
-    fclose(f);
-    if (tac_load(path, &anchors, &n_anchors)) {
+    if (tac_load(path, (uint32_t)st.st_size, (uint32_t)st.st_mtime,
+                 &anchors, &n_anchors)) {
         cap_anchors = n_anchors;
         *cached = 1;
         return (int)n_anchors;
@@ -274,7 +275,8 @@ int tls_load_ca_file(const char *path, int *cached)
     fflush(stdout);
     n = load_pem(path);
     if (n > 0)
-        tac_save(path, anchors, n_anchors);
+        tac_save(path, (uint32_t)st.st_size, (uint32_t)st.st_mtime, anchors,
+                 n_anchors);
     return n;
 }
 
@@ -562,6 +564,7 @@ fail:
 
 conn_t *conn_open(const char *host, int port, int use_tls)
 {
+    static const char checking[] = "[checking the server's certificate...]";
     conn_t *c;
     int rc, err;
     time_t t0;
@@ -579,19 +582,26 @@ conn_t *conn_open(const char *host, int port, int use_tls)
         }
         return c;
     }
-    t0 = time(NULL);
     rc = open_tls(c, host, port);
     if (rc == 0 && !resumed_checked_session(host)) {
         fprintf(stderr, "TLS error: the server sent no certificate\n");
         net_fatal = 1;
         rc = -1;
     } else if (rc > 0) {
-        if (time(NULL) - t0 > 2) {
-            printf("[checking the server's certificate...]\n");
-            fflush(stdout);
-        }
+        /* Shown while the check runs (half a minute on a 386, where the
+         * one P-384 signature alone can't be interrupted), erased if it
+         * was quick. A key pressed meanwhile is acted on when it ends. */
+        printf("%s", checking);
+        fflush(stdout);
         t0 = time(NULL);
         err = dfr_check(&xc.vtable);
+        if (time(NULL) - t0 < 1)
+            printf("\r%*s\r", (int)strlen(checking), "");
+        else
+            printf("\n");
+        fflush(stdout);
+        if (plat_poll_abort())
+            net_abort = 1;
         if (err) {
             forget_checked_session();
             report_tls_code(err);
@@ -599,6 +609,8 @@ conn_t *conn_open(const char *host, int port, int use_tls)
             rc = -1;
         } else {
             keep_checked_session(host);
+            if (net_abort)
+                rc = -1;
             /* A slow check (half a minute on a 386) leaves the connection
              * idle long enough for the server to hang up. http_post then
              * retries on a new connection, which resumes this session. */

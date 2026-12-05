@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 /* ------------------------------------------------- trust anchor cache
  * Decoding a full CA bundle takes most of a minute on a 386, so the
@@ -52,23 +51,20 @@ static void put_bytes16(buf_t *b, const unsigned char *d, size_t n)
     buf_append(b, (const char *)d, n);
 }
 
-void tac_save(const char *pem, const br_x509_trust_anchor *anchors,
-              size_t n_anchors)
+void tac_save(const char *pem, uint32_t size, uint32_t mtime,
+              const br_x509_trust_anchor *anchors, size_t n_anchors)
 {
-    struct stat st;
     char path[512];
     buf_t b;
     size_t i;
     FILE *f;
     int ok;
 
-    if (stat(pem, &st) != 0)
-        return;
     cache_path(path, sizeof path, pem);
     buf_init(&b);
     buf_append(&b, tac_magic, sizeof tac_magic);
-    put32(&b, (uint32_t)st.st_size);
-    put32(&b, (uint32_t)st.st_mtime);
+    put32(&b, size);
+    put32(&b, mtime);
     put32(&b, (uint32_t)n_anchors);
     for (i = 0; i < n_anchors; i++) {
         const br_x509_trust_anchor *ta = &anchors[i];
@@ -130,9 +126,9 @@ static unsigned char *get_bytes16(rd_t *r, size_t *len)
 
 /* The anchors point into the cache file's bytes, which are kept for the
  * rest of the run. */
-int tac_load(const char *pem, br_x509_trust_anchor **out, size_t *n)
+int tac_load(const char *pem, uint32_t size, uint32_t mtime,
+             br_x509_trust_anchor **out, size_t *n)
 {
-    struct stat st;
     char path[512];
     br_x509_trust_anchor *anchors;
     FILE *f;
@@ -141,8 +137,6 @@ int tac_load(const char *pem, br_x509_trust_anchor **out, size_t *n)
     uint32_t count, i;
     rd_t r;
 
-    if (stat(pem, &st) != 0)
-        return 0;
     cache_path(path, sizeof path, pem);
     f = fopen(path, "rb");
     if (!f)
@@ -163,8 +157,7 @@ int tac_load(const char *pem, br_x509_trust_anchor **out, size_t *n)
     r.p = data + sizeof tac_magic;
     r.end = data + len;
     r.ok = 1;
-    if (get_n(&r, 4) != (uint32_t)st.st_size ||
-        get_n(&r, 4) != (uint32_t)st.st_mtime) {
+    if (get_n(&r, 4) != size || get_n(&r, 4) != mtime) {
         free(data);
         return 0;
     }

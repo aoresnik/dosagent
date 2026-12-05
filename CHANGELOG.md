@@ -18,6 +18,11 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
   certificate check could make the first request fail after two full
   handshakes. A connection left idle by a slow check is now retried like
   a kept-alive one: once, and only if it fails before any reply arrives.
+- Esc or Ctrl-C pressed while the server's certificate is being checked
+  (half a minute on a 386) was ignored, and the request was sent anyway.
+  It now cancels the request when the check ends; the check itself can't
+  be interrupted. "[checking the server's certificate...]" is now shown
+  whenever the check runs, instead of only after a slow handshake.
 
 ## [0.1beta4] - 2026-11-30
 
