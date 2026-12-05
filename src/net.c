@@ -35,6 +35,7 @@ int net_fatal;
 struct conn {
     int fd;
     int tls;
+    int maybe_closed;   /* idle long enough for the server to hang up */
     br_sslio_context ioc;
 };
 
@@ -48,7 +49,12 @@ static unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
 static br_x509_trust_anchor *anchors;
 static size_t n_anchors, cap_anchors;
 static int tls_ready;
-static char last_host[256];
+/* The last session whose certificate chain passed the check, and its
+ * host. Only this copy is ever resumed: a handshake that fails can leave
+ * an unchecked session (ID and master secret) in the engine, since the
+ * chain check comes after the handshake (see tlsfast.c). */
+static br_ssl_session_parameters checked_session;
+static char checked_host[256];
 static long fixed_days;
 /* The time certificates are checked against, and the validity range of the
  * certificate that failed the check (for the error message). */
@@ -465,6 +471,7 @@ static int tls_setup(const char *host)
     unsigned char seed[32];
     time_t now;
     long days, secs;
+    int resume;
 
     if (!tls_ready) {
         if (n_anchors == 0) {
@@ -491,13 +498,40 @@ static int tls_setup(const char *host)
     bad_time = 0;
     br_x509_minimal_set_time_callback(&xc, NULL, check_time);
 
-    /* Resume the previous session when talking to the same host. */
-    if (!br_ssl_client_reset(&cc, host, strcmp(host, last_host) == 0)) {
+    /* Resume the checked session when talking to the same host. */
+    resume = checked_host[0] && strcmp(host, checked_host) == 0;
+    if (resume)
+        br_ssl_engine_set_session_parameters(&cc.eng, &checked_session);
+    if (!br_ssl_client_reset(&cc, host, resume)) {
         report_tls_error();
         return -1;
     }
-    snprintf(last_host, sizeof last_host, "%s", host);
     return 0;
+}
+
+static void forget_checked_session(void)
+{
+    checked_host[0] = 0;
+    memset(&checked_session, 0, sizeof checked_session);
+}
+
+static void keep_checked_session(const char *host)
+{
+    br_ssl_engine_get_session_parameters(&cc.eng, &checked_session);
+    snprintf(checked_host, sizeof checked_host, "%s", host);
+}
+
+/* After a handshake without certificates: true if it resumed the checked
+ * session (same ID), the only way a handshake may skip the chain. */
+static int resumed_checked_session(const char *host)
+{
+    br_ssl_session_parameters now;
+    br_ssl_engine_get_session_parameters(&cc.eng, &now);
+    return checked_host[0] && strcmp(host, checked_host) == 0 &&
+           now.session_id_len > 0 &&
+           now.session_id_len == checked_session.session_id_len &&
+           memcmp(now.session_id, checked_session.session_id,
+                  now.session_id_len) == 0;
 }
 
 /* Connects and, for TLS, completes the handshake. Returns 1 if the server
@@ -529,7 +563,7 @@ fail:
 conn_t *conn_open(const char *host, int port, int use_tls)
 {
     conn_t *c;
-    int rc, err, tries;
+    int rc, err;
     time_t t0;
 
     net_abort = 0;
@@ -545,11 +579,13 @@ conn_t *conn_open(const char *host, int port, int use_tls)
         }
         return c;
     }
-    for (tries = 0;; tries++) {
-        t0 = time(NULL);
-        rc = open_tls(c, host, port);
-        if (rc <= 0)
-            break;
+    t0 = time(NULL);
+    rc = open_tls(c, host, port);
+    if (rc == 0 && !resumed_checked_session(host)) {
+        fprintf(stderr, "TLS error: the server sent no certificate\n");
+        net_fatal = 1;
+        rc = -1;
+    } else if (rc > 0) {
         if (time(NULL) - t0 > 2) {
             printf("[checking the server's certificate...]\n");
             fflush(stdout);
@@ -557,17 +593,17 @@ conn_t *conn_open(const char *host, int port, int use_tls)
         t0 = time(NULL);
         err = dfr_check(&xc.vtable);
         if (err) {
-            last_host[0] = 0; /* never resume this session */
+            forget_checked_session();
             report_tls_code(err);
             net_fatal = 1;
             rc = -1;
-            break;
+        } else {
+            keep_checked_session(host);
+            /* A slow check (half a minute on a 386) leaves the connection
+             * idle long enough for the server to hang up. http_post then
+             * retries on a new connection, which resumes this session. */
+            c->maybe_closed = time(NULL) - t0 >= 2;
         }
-        /* A slow check leaves an idle connection the server may have
-         * closed: reconnect, resuming the session just checked. */
-        if (time(NULL) - t0 < 5 || tries > 0)
-            break;
-        net_closesocket(c->fd);
     }
     if (rc < 0) {
         if (c->fd >= 0)
@@ -576,6 +612,11 @@ conn_t *conn_open(const char *host, int port, int use_tls)
         return NULL;
     }
     return c;
+}
+
+int conn_maybe_closed(const conn_t *c)
+{
+    return c->maybe_closed;
 }
 
 int conn_write(conn_t *c, const void *data, size_t n)

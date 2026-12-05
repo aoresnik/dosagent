@@ -26,6 +26,11 @@ extern int net_fatal;
 /* use_tls: wrap in TLS and verify the server against the loaded trust
  * anchors. Returns NULL and prints a message on failure. */
 conn_t *conn_open(const char *host, int port, int use_tls);
+/* Nonzero if conn_open took long enough after the handshake (the
+ * certificate check on a slow CPU) that the server may already have
+ * closed the connection; the caller should then retry on a new one if
+ * the first request fails before any reply arrives. */
+int conn_maybe_closed(const conn_t *c);
 /* Both return bytes transferred, 0 on orderly EOF (read only), -1 on error. */
 int conn_write(conn_t *c, const void *data, size_t n);
 int conn_read(conn_t *c, void *data, size_t n);

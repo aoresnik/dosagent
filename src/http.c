@@ -221,7 +221,7 @@ int http_post(const http_target *t, const char *path, const char *headers,
         http_disconnect();
 
     for (attempt = 0; attempt < 2; attempt++) {
-        int reused = keep != NULL;
+        int stale = keep != NULL;   /* the server may have closed it */
         int reusable, got_any, rc;
 
         if (!keep) {
@@ -232,6 +232,7 @@ int http_post(const http_target *t, const char *path, const char *headers,
             snprintf(keep_host, sizeof keep_host, "%s", t->host);
             keep_port = t->port;
             keep_tls = t->tls;
+            stale = conn_maybe_closed(keep);
         }
         buf_clear(errbody);
         rc = do_request(keep, t, path, headers, body, len, cb, ctx, errbody,
@@ -240,9 +241,10 @@ int http_post(const http_target *t, const char *path, const char *headers,
             http_disconnect();
         if (net_abort)
             return HTTP_ERR_ABORT;
-        /* A kept-alive connection the server already closed fails before
-         * any response byte arrives: reconnect once and resend. */
-        if (rc < 0 && reused && !got_any && !net_fatal)
+        /* A kept-alive connection the server already closed (or one left
+         * idle by a slow certificate check) fails before any response
+         * byte arrives: reconnect once and resend. */
+        if (rc < 0 && stale && !got_any && !net_fatal)
             continue;
         return rc == HTTP_ERR_NET && net_fatal ? HTTP_ERR_FATAL : rc;
     }

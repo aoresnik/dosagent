@@ -163,9 +163,13 @@ too. For scripted runs, use `run.sh -headless` with `qemuctl.py`
   signature 22 s, a P-256 one 4.7 s). During the handshake only the key
   exchange signature is checked, against the server certificate's key.
   The full check (x509_minimal: chain, host name, dates, key usage) then
-  runs before anything is sent; if it took long, DOSAGENT reconnects and
-  resumes the checked session. A failed check is never resumed. See
-  `src/tlsfast.c` and `conn_open` in `src/net.c`.
+  runs before anything is sent. If it took long, the server may have hung
+  up meanwhile; `http_post` then retries once on a new connection, which
+  resumes the checked session. Only a session that passed the check is
+  ever resumed: `net.c` keeps its own copy of it and restores it before
+  each handshake, because a handshake that fails can leave an unchecked
+  session in BearSSL's engine. See `src/tlsfast.c` and `conn_open` in
+  `src/net.c`.
 - `make bench` builds `ECBENCH.EXE` (`tools/ecbench.c`), which times
   BearSSL's public-key code. On a 386 the 32-bit (m31/i31) versions were
   fastest throughout.

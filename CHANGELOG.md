@@ -6,6 +6,19 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+### Security
+- Since 0.1beta4, an attacker who can intercept the connection could get
+  DOSAGENT to send the API key to them: a handshake broken off after the
+  key exchange left a session whose certificate was never checked, and
+  the retry resumed it. Only sessions that passed the certificate check
+  are resumed now.
+
+### Fixed
+- On a slow PC, a server that didn't resume the TLS session after the
+  certificate check could make the first request fail after two full
+  handshakes. A connection left idle by a slow check is now retried like
+  a kept-alive one: once, and only if it fails before any reply arrives.
+
 ## [0.1beta4] - 2026-11-30
 
 ### Added
