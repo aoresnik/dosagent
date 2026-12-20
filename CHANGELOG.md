@@ -6,6 +6,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+## [0.1beta5] - 2026-12-20
+
 ### Security
 - Since 0.1beta4, an attacker who can intercept the connection could get
   DOSAGENT to send the API key to them: a handshake broken off after the
@@ -133,7 +135,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - Release archive with CWSDPMI, a CA bundle, and a WATTCP.CFG set up for
   DHCP.
 
-[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1beta4...HEAD
+[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1beta5...HEAD
+[0.1beta5]: https://github.com/aoresnik/dosagent/compare/v0.1beta4...v0.1beta5
 [0.1beta4]: https://github.com/aoresnik/dosagent/compare/v0.1beta3...v0.1beta4
 [0.1beta3]: https://github.com/aoresnik/dosagent/compare/v0.1beta2...v0.1beta3
 [0.1beta2]: https://github.com/aoresnik/dosagent/compare/v0.1beta...v0.1beta2
