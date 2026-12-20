@@ -15,6 +15,10 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - edit_file changed the whole file's line endings to CRLF when the file
   had any, and removed a final ^Z. Now only the replaced text changes; it
   gets the line endings of the text it replaces.
+- edit_file said "old_str not found" when old_str had characters that
+  can't be in the file: ones outside its code page, or the U+FFFD that
+  read_file shows for bytes that aren't valid UTF-8 (with `charset=utf8`).
+  It now says what's wrong.
 - When a reply broke off mid-stream and was retried, the new reply was
   printed below the half-printed one. DOSAGENT now says the partial reply
   above is discarded.

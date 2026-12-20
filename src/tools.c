@@ -188,19 +188,30 @@ static int has_crlf(const buf_t *b)
     return b->len > 1 && b->p && strstr(b->p, "\r\n") != NULL;
 }
 
+/* The model sees a file's text without a final ^Z (DOS EOF marker) and
+ * with CRLF as LF. read_file and edit_file both go by these two. */
+static size_t text_end(const char *data, size_t n)
+{
+    return n && data[n - 1] == 0x1A ? n - 1 : n;
+}
+
+/* Bytes at data[i] that the model sees as one character: 2 for CRLF. */
+static size_t unit_len(const char *data, size_t i, size_t n)
+{
+    return data[i] == '\r' && i + 1 < n && data[i + 1] == '\n' ? 2 : 1;
+}
+
 /* Local file bytes -> UTF-8 with LF line endings. */
 static void file_to_model(buf_t *out, const char *data, size_t n)
 {
     buf_t lf;
-    size_t i;
+    size_t i, u;
     buf_init(&lf);
     buf_reserve(&lf, n);
-    for (i = 0; i < n; i++) {
-        if (data[i] == '\r' && i + 1 < n && data[i + 1] == '\n')
-            continue;
-        if (data[i] == 0x1A && i + 1 == n) /* DOS EOF marker */
-            continue;
-        lf.p[lf.len++] = data[i];
+    n = text_end(data, n);
+    for (i = 0; i < n; i += u) {
+        u = unit_len(data, i, n);
+        lf.p[lf.len++] = data[i + u - 1];
     }
     if (lf.p)
         lf.p[lf.len] = 0;
@@ -492,23 +503,20 @@ static int write_file(const jval *in, buf_t *res)
     return rc;
 }
 
-/* The file as the model sees it (CRLF as LF, no final ^Z), still in the
- * local charset; at[k] is where lf[k] starts in the raw bytes, and
- * at[lf.len] where the text ends. */
-static void file_lf_map(const buf_t *raw, buf_t *lf, size_t **at)
+/* If old (local charset, LF line endings) matches the file's text at
+ * raw[i], returns where the match ends in raw, else 0. */
+static size_t match_at(const char *raw, size_t i, size_t n, const char *old,
+                       size_t len)
 {
-    size_t i, n = raw->len;
-    if (n && raw->p[n - 1] == 0x1A)
-        n--;
-    *at = xmalloc((n + 1) * sizeof **at);
-    buf_reserve(lf, n);
-    for (i = 0; i < n; i++) {
-        (*at)[lf->len] = i;
-        if (raw->p[i] == '\r' && i + 1 < n && raw->p[i + 1] == '\n')
-            i++;
-        lf->p[lf->len++] = raw->p[i];
+    size_t j, u;
+    for (j = 0; j < len; j++, i += u) {
+        if (i >= n)
+            return 0;
+        u = unit_len(raw, i, n);
+        if (raw[i + u - 1] != old[j])
+            return 0;
     }
-    (*at)[lf->len] = n;
+    return i;
 }
 
 /* Local bytes of a UTF-8 string, or -1 if it has characters the local
@@ -545,8 +553,8 @@ static int edit_file(const jval *in, buf_t *res)
     jval *new_v = json_get(in, "new_str");
     int all = json_get_bool(in, "replace_all", 0);
     char *path;
-    buf_t raw, lf, old_l, data;
-    size_t count = 0, i, *at, done = 0;
+    buf_t raw, old_l, data;
+    size_t count = 0, i, n, end, done = 0;
     int crlf, exact, rc = 0;
 
     if (!path_u || !old_v || old_v->t != J_STR || !new_v || new_v->t != J_STR) {
@@ -567,17 +575,30 @@ static int edit_file(const jval *in, buf_t *res)
         return rc;
     }
     crlf = has_crlf(&raw);
-    buf_init(&lf);
-    file_lf_map(&raw, &lf, &at);
+    n = text_end(raw.p, raw.len);
     buf_init(&old_l);
     exact = to_local_exact(&old_l, old_v->s, old_v->n) == 0 && old_l.len > 0;
 
-    for (i = 0; exact && i + old_l.len <= lf.len; i++)
-        if (memcmp(lf.p + i, old_l.p, old_l.len) == 0) {
+    for (i = 0; exact && i < n;) {
+        if ((end = match_at(raw.p, i, n, old_l.p, old_l.len)) != 0) {
             count++;
-            i += old_l.len - 1;
+            i = end;
+        } else {
+            i += unit_len(raw.p, i, n);
         }
-    if (count == 0) {
+    }
+    if (!exact) {
+        buf_puts(res, "old_str has characters that this file's code page "
+                      "can't hold, so it can't be in the file. Use a shorter "
+                      "old_str without them.");
+        rc = 1;
+    } else if (count == 0 && !charset_cp437 &&
+               strstr(old_v->s, "\xEF\xBF\xBD")) {
+        buf_puts(res, "old_str not found. It contains U+FFFD, which read_file "
+                      "shows for bytes that aren't valid UTF-8 and which can't "
+                      "match them. Use a shorter old_str without it.");
+        rc = 1;
+    } else if (count == 0) {
         buf_puts(res, "old_str not found in file. Read the file and copy "
                       "the text exactly.");
         rc = 1;
@@ -587,16 +608,14 @@ static int edit_file(const jval *in, buf_t *res)
         rc = 1;
     } else {
         buf_init(&data);
-        for (i = 0; i + old_l.len <= lf.len;) {
-            if (memcmp(lf.p + i, old_l.p, old_l.len) == 0) {
-                size_t end = at[i + old_l.len];
-                buf_append(&data, raw.p + done, at[i] - done);
+        for (i = 0; i < n;) {
+            if ((end = match_at(raw.p, i, n, old_l.p, old_l.len)) != 0) {
+                buf_append(&data, raw.p + done, i - done);
                 model_to_file(&data, new_v->s, new_v->n,
-                              ends_crlf(&raw, at[i], end, crlf));
-                i += old_l.len;
-                done = end;
+                              ends_crlf(&raw, i, end, crlf));
+                i = done = end;
             } else {
-                i++;
+                i += unit_len(raw.p, i, n);
             }
         }
         buf_append(&data, raw.p + done, raw.len - done);
@@ -608,9 +627,7 @@ static int edit_file(const jval *in, buf_t *res)
         buf_free(&data);
     }
     free(path);
-    free(at);
     buf_free(&raw);
-    buf_free(&lf);
     buf_free(&old_l);
     return rc;
 }
