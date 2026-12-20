@@ -6,6 +6,10 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+### Changed
+- The nginx configuration in README.md for a proxy that takes TLS off
+  DOSAGENT's hands has now been tested.
+
 ## [0.1rc1] - 2026-12-20
 
 ### Fixed

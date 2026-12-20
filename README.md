@@ -137,8 +137,7 @@ If that happens, run a proxy on another machine on your LAN that talks
 HTTPS to the API and plain HTTP to DOSAGENT. It must send
 `Host: api.anthropic.com` and use `api.anthropic.com` as the TLS server
 name, because the API rejects requests addressed to the proxy's own
-name. With nginx, for example (this configuration has not been tested
-yet):
+name. With nginx, for example (tested):
 
 ```
 server {
