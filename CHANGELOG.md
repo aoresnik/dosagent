@@ -6,6 +6,15 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+## [0.1] - 2026-12-20
+
+The first stable release. DOSAGENT talks to the Anthropic Messages API, or
+to a local model through llama.cpp's `llama-server`, from MS-DOS on a 386
+or better: over a packet driver, Watt-32 TCP/IP and BearSSL TLS 1.2, with
+tools for running commands, reading, writing and editing files, listing
+directories and reading the screen, each approved by the user. The
+program is the same as in 0.1rc1.
+
 ### Changed
 - The nginx configuration in README.md for a proxy that takes TLS off
   DOSAGENT's hands has now been tested.
@@ -164,7 +173,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - Release archive with CWSDPMI, a CA bundle, and a WATTCP.CFG set up for
   DHCP.
 
-[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1rc1...HEAD
+[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1...HEAD
+[0.1]: https://github.com/aoresnik/dosagent/compare/v0.1rc1...v0.1
 [0.1rc1]: https://github.com/aoresnik/dosagent/compare/v0.1beta5...v0.1rc1
 [0.1beta5]: https://github.com/aoresnik/dosagent/compare/v0.1beta4...v0.1beta5
 [0.1beta4]: https://github.com/aoresnik/dosagent/compare/v0.1beta3...v0.1beta4
