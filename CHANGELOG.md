@@ -6,6 +6,17 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+### Fixed
+- read_file sent a file that is one very long line (minified code, a log
+  without line breaks) whole, past the output size limit. Such a line is
+  now cut at the limit and marked with how many bytes were left out.
+- edit_file changed the whole file's line endings to CRLF when the file
+  had any, and removed a final ^Z. Now only the replaced text changes; it
+  gets the line endings of the text it replaces.
+- When a reply broke off mid-stream and was retried, the new reply was
+  printed below the half-printed one. DOSAGENT now says the partial reply
+  above is discarded.
+
 ## [0.1beta5] - 2026-12-20
 
 ### Security

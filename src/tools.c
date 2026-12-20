@@ -420,12 +420,24 @@ static int read_file(const jval *in, buf_t *res)
             continue;
         if (i == text.len && start == i)
             break; /* no partial last line */
-        if (line >= offset && shown < limit) {
-            if (res->len > (size_t)max_output) {
+        if (line >= offset && shown < limit && !truncated) {
+            size_t n = i - start;
+            if (res->len + n + 7 > (size_t)max_output) {
                 truncated = 1;
-            } else {
+                n = 0;
+                /* A line too long to show whole is cut, if it's the first. */
+                if (shown == 0 && res->len + 7 < (size_t)max_output) {
+                    n = (size_t)max_output - res->len - 7;
+                    while (n > 0 && (text.p[start + n] & 0xC0) == 0x80)
+                        n--; /* not inside a UTF-8 character */
+                }
+            }
+            if (!truncated || n > 0) {
                 buf_printf(res, "%5ld\t", line);
-                buf_append(res, text.p + start, i - start);
+                buf_append(res, text.p + start, n);
+                if (n < i - start)
+                    buf_printf(res, " [... line cut, %lu more bytes]",
+                               (unsigned long)(i - start - n));
                 buf_putc(res, '\n');
                 shown++;
             }
@@ -436,7 +448,7 @@ static int read_file(const jval *in, buf_t *res)
     total = line - 1;
     if (total == 0)
         buf_puts(res, "(empty file)\n");
-    else if (shown < total)
+    else if (shown < total || truncated)
         buf_printf(res, "[file has %ld lines; showed %ld from line %ld%s]\n",
                    total, shown, offset,
                    truncated ? "; output size limit reached" : "");
@@ -469,6 +481,52 @@ static int write_file(const jval *in, buf_t *res)
     return rc;
 }
 
+/* The file as the model sees it (CRLF as LF, no final ^Z), still in the
+ * local charset; at[k] is where lf[k] starts in the raw bytes, and
+ * at[lf.len] where the text ends. */
+static void file_lf_map(const buf_t *raw, buf_t *lf, size_t **at)
+{
+    size_t i, n = raw->len;
+    if (n && raw->p[n - 1] == 0x1A)
+        n--;
+    *at = xmalloc((n + 1) * sizeof **at);
+    buf_reserve(lf, n);
+    for (i = 0; i < n; i++) {
+        (*at)[lf->len] = i;
+        if (raw->p[i] == '\r' && i + 1 < n && raw->p[i + 1] == '\n')
+            i++;
+        lf->p[lf->len++] = raw->p[i];
+    }
+    (*at)[lf->len] = n;
+}
+
+/* Local bytes of a UTF-8 string, or -1 if it has characters the local
+ * charset can't hold (then it can't be in a local file). */
+static int to_local_exact(buf_t *out, const char *utf8, size_t n)
+{
+    buf_t back;
+    int same;
+    utf8_to_local(out, utf8, n);
+    buf_init(&back);
+    local_to_utf8(&back, out->p ? out->p : "", out->len);
+    same = back.len == n && memcmp(back.p ? back.p : "", utf8, n) == 0;
+    buf_free(&back);
+    return same ? 0 : -1;
+}
+
+/* Line endings for text replacing raw[from..to): those of the replaced
+ * text, or the file's (crlf) if it has no line break. */
+static int ends_crlf(const buf_t *raw, size_t from, size_t to, int crlf)
+{
+    size_t i;
+    for (i = from; i < to; i++)
+        if (raw->p[i] == '\n')
+            return i > from && raw->p[i - 1] == '\r';
+    return crlf;
+}
+
+/* Replaces text in the raw bytes, so the rest of the file keeps its line
+ * endings and final ^Z. */
 static int edit_file(const jval *in, buf_t *res)
 {
     const char *path_u = arg_str(in, "path");
@@ -476,9 +534,9 @@ static int edit_file(const jval *in, buf_t *res)
     jval *new_v = json_get(in, "new_str");
     int all = json_get_bool(in, "replace_all", 0);
     char *path;
-    buf_t raw, text, edited, data;
-    size_t count = 0, i;
-    int crlf, rc = 0;
+    buf_t raw, lf, old_l, data;
+    size_t count = 0, i, *at, done = 0;
+    int crlf, exact, rc = 0;
 
     if (!path_u || !old_v || old_v->t != J_STR || !new_v || new_v->t != J_STR) {
         buf_puts(res, "Missing 'path', 'old_str' or 'new_str'.");
@@ -498,48 +556,51 @@ static int edit_file(const jval *in, buf_t *res)
         return rc;
     }
     crlf = has_crlf(&raw);
-    buf_init(&text);
-    file_to_model(&text, raw.p ? raw.p : "", raw.len);
-    buf_free(&raw);
+    buf_init(&lf);
+    file_lf_map(&raw, &lf, &at);
+    buf_init(&old_l);
+    exact = to_local_exact(&old_l, old_v->s, old_v->n) == 0 && old_l.len > 0;
 
-    for (i = 0; i + old_v->n <= text.len; i++)
-        if (memcmp(text.p + i, old_v->s, old_v->n) == 0) {
+    for (i = 0; exact && i + old_l.len <= lf.len; i++)
+        if (memcmp(lf.p + i, old_l.p, old_l.len) == 0) {
             count++;
-            i += old_v->n - 1;
+            i += old_l.len - 1;
         }
-    if (count == 0 || (count > 1 && !all)) {
-        if (count == 0)
-            buf_puts(res, "old_str not found in file. Read the file and copy "
-                          "the text exactly.");
+    if (count == 0) {
+        buf_puts(res, "old_str not found in file. Read the file and copy "
+                      "the text exactly.");
+        rc = 1;
+    } else if (count > 1 && !all) {
+        buf_printf(res, "old_str found %lu times; add context to make it "
+                        "unique or set replace_all.", (unsigned long)count);
+        rc = 1;
+    } else {
+        buf_init(&data);
+        for (i = 0; i + old_l.len <= lf.len;) {
+            if (memcmp(lf.p + i, old_l.p, old_l.len) == 0) {
+                size_t end = at[i + old_l.len];
+                buf_append(&data, raw.p + done, at[i] - done);
+                model_to_file(&data, new_v->s, new_v->n,
+                              ends_crlf(&raw, at[i], end, crlf));
+                i += old_l.len;
+                done = end;
+            } else {
+                i++;
+            }
+        }
+        buf_append(&data, raw.p + done, raw.len - done);
+        if (write_whole(path, data.p ? data.p : "", data.len) < 0)
+            rc = fail(res, "cannot write %s: %s", path);
         else
-            buf_printf(res, "old_str found %lu times; add context to make it "
-                            "unique or set replace_all.", (unsigned long)count);
-        free(path);
-        buf_free(&text);
-        return 1;
+            buf_printf(res, "Replaced %lu occurrence%s.", (unsigned long)count,
+                       count == 1 ? "" : "s");
+        buf_free(&data);
     }
-
-    buf_init(&edited);
-    for (i = 0; i < text.len;) {
-        if (i + old_v->n <= text.len &&
-            memcmp(text.p + i, old_v->s, old_v->n) == 0) {
-            buf_append(&edited, new_v->s, new_v->n);
-            i += old_v->n;
-        } else {
-            buf_putc(&edited, text.p[i++]);
-        }
-    }
-    buf_init(&data);
-    model_to_file(&data, edited.p ? edited.p : "", edited.len, crlf);
-    if (write_whole(path, data.p ? data.p : "", data.len) < 0)
-        rc = fail(res, "cannot write %s: %s", path);
-    else
-        buf_printf(res, "Replaced %lu occurrence%s.", (unsigned long)count,
-                   count == 1 ? "" : "s");
     free(path);
-    buf_free(&text);
-    buf_free(&edited);
-    buf_free(&data);
+    free(at);
+    buf_free(&raw);
+    buf_free(&lf);
+    buf_free(&old_l);
     return rc;
 }
 

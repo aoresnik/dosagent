@@ -144,6 +144,7 @@ typedef struct {
     char error_type[48];
     buf_t error_msg;
     int at_line_start; /* console cursor at column 0 */
+    int printed;       /* some of the reply is on screen */
     int in_thinking_print;
 } stream_t;
 
@@ -153,6 +154,7 @@ static void con_print(stream_t *st, const char *s, size_t n)
         return;
     print_utf8(s, n);
     st->at_line_start = s[n - 1] == '\n';
+    st->printed = 1;
 }
 
 static void con_newline(stream_t *st)
@@ -671,6 +673,8 @@ int api_send(const api_cfg *cfg, const char *system, const char *tools_json,
         } else {
             printf("Network error talking to %s.\n", cfg->target.host);
         }
+        if (st.printed)
+            printf("[The partial reply above is discarded.]\n");
         buf_free(&st.error_msg);
 
         if (status == HTTP_ERR_FATAL)
