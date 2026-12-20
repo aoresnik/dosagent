@@ -17,6 +17,8 @@ void buf_reserve(buf_t *b, size_t extra);
 void buf_append(buf_t *b, const void *data, size_t n);
 void buf_puts(buf_t *b, const char *s);
 void buf_putc(buf_t *b, char c);
+/* Append a Unicode code point as UTF-8. */
+void buf_put_utf8(buf_t *b, unsigned long cp);
 void buf_printf(buf_t *b, const char *fmt, ...);
 /* Detach the storage; caller frees. Buffer is left empty. */
 char *buf_take(buf_t *b);

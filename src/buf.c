@@ -95,6 +95,30 @@ void buf_putc(buf_t *b, char c)
     buf_append(b, &c, 1);
 }
 
+void buf_put_utf8(buf_t *b, unsigned long cp)
+{
+    char c[4];
+    if (cp < 0x80) {
+        c[0] = (char)cp;
+        buf_append(b, c, 1);
+    } else if (cp < 0x800) {
+        c[0] = (char)(0xC0 | (cp >> 6));
+        c[1] = (char)(0x80 | (cp & 0x3F));
+        buf_append(b, c, 2);
+    } else if (cp < 0x10000) {
+        c[0] = (char)(0xE0 | (cp >> 12));
+        c[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        c[2] = (char)(0x80 | (cp & 0x3F));
+        buf_append(b, c, 3);
+    } else {
+        c[0] = (char)(0xF0 | (cp >> 18));
+        c[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        c[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        c[3] = (char)(0x80 | (cp & 0x3F));
+        buf_append(b, c, 4);
+    }
+}
+
 void buf_printf(buf_t *b, const char *fmt, ...)
 {
     va_list ap;

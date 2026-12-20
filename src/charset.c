@@ -24,30 +24,6 @@ static const unsigned short cp437_hi[128] = {
     0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
 };
 
-static void put_cp(buf_t *out, unsigned long cp)
-{
-    char c[4];
-    if (cp < 0x80) {
-        c[0] = (char)cp;
-        buf_append(out, c, 1);
-    } else if (cp < 0x800) {
-        c[0] = (char)(0xC0 | (cp >> 6));
-        c[1] = (char)(0x80 | (cp & 0x3F));
-        buf_append(out, c, 2);
-    } else if (cp < 0x10000) {
-        c[0] = (char)(0xE0 | (cp >> 12));
-        c[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
-        c[2] = (char)(0x80 | (cp & 0x3F));
-        buf_append(out, c, 3);
-    } else {
-        c[0] = (char)(0xF0 | (cp >> 18));
-        c[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
-        c[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
-        c[3] = (char)(0x80 | (cp & 0x3F));
-        buf_append(out, c, 4);
-    }
-}
-
 /* Decode one UTF-8 sequence. Returns its length, or 0 if invalid. */
 static size_t utf8_decode(const unsigned char *s, size_t n, unsigned long *cp)
 {
@@ -86,7 +62,7 @@ void local_to_utf8(buf_t *out, const char *in, size_t n)
             buf_append(out, s + i, run - i);
             i = run;
         } else if (charset_cp437) {
-            put_cp(out, cp437_hi[s[i] - 0x80]);
+            buf_put_utf8(out, cp437_hi[s[i] - 0x80]);
             i++;
         } else {
             unsigned long cp;
@@ -95,7 +71,7 @@ void local_to_utf8(buf_t *out, const char *in, size_t n)
                 buf_append(out, s + i, len);
                 i += len;
             } else {
-                put_cp(out, 0xFFFD);
+                buf_put_utf8(out, 0xFFFD);
                 i++;
             }
         }

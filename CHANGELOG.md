@@ -16,6 +16,10 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - When a reply broke off mid-stream and was retried, the new reply was
   printed below the half-printed one. DOSAGENT now says the partial reply
   above is discarded.
+- Messages about malformed JSON from the server, such as "[bad stream
+  event: ...]", gave the number of bytes after the error as its offset;
+  they now give its position from the start. A string cut off right after
+  a backslash is now reported as unterminated instead of accepted.
 
 ## [0.1beta5] - 2026-12-20
 

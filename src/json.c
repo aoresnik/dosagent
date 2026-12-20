@@ -5,6 +5,7 @@
 #include <string.h>
 
 typedef struct {
+    const char *start;
     const char *p;
     const char *end;
     char *err;
@@ -16,7 +17,7 @@ static void set_err(parser *ps, const char *msg)
 {
     if (ps->err && ps->err[0] == 0)
         snprintf(ps->err, ps->errlen, "%s at offset %ld", msg,
-                 (long)(ps->end - ps->p));
+                 (long)(ps->p - ps->start));
 }
 
 static void skip_ws(parser *ps)
@@ -32,30 +33,6 @@ static jval *new_val(jtype t)
     memset(v, 0, sizeof *v);
     v->t = t;
     return v;
-}
-
-static void put_utf8(buf_t *b, unsigned long cp)
-{
-    char c[4];
-    if (cp < 0x80) {
-        c[0] = (char)cp;
-        buf_append(b, c, 1);
-    } else if (cp < 0x800) {
-        c[0] = (char)(0xC0 | (cp >> 6));
-        c[1] = (char)(0x80 | (cp & 0x3F));
-        buf_append(b, c, 2);
-    } else if (cp < 0x10000) {
-        c[0] = (char)(0xE0 | (cp >> 12));
-        c[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
-        c[2] = (char)(0x80 | (cp & 0x3F));
-        buf_append(b, c, 3);
-    } else {
-        c[0] = (char)(0xF0 | (cp >> 18));
-        c[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
-        c[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
-        c[3] = (char)(0x80 | (cp & 0x3F));
-        buf_append(b, c, 4);
-    }
 }
 
 static int hex4(const char *p, unsigned long *out)
@@ -96,8 +73,11 @@ static char *parse_string(parser *ps, size_t *outlen)
         }
         /* backslash escape */
         ps->p++;
-        if (ps->p >= ps->end)
-            break;
+        if (ps->p >= ps->end) {
+            set_err(ps, "unterminated string");
+            buf_free(&b);
+            return NULL;
+        }
         switch (*ps->p) {
         case '"': buf_putc(&b, '"'); break;
         case '\\': buf_putc(&b, '\\'); break;
@@ -123,7 +103,7 @@ static char *parse_string(parser *ps, size_t *outlen)
             } else if (cp >= 0xD800 && cp < 0xE000) {
                 cp = 0xFFFD; /* lone surrogate */
             }
-            put_utf8(&b, cp);
+            buf_put_utf8(&b, cp);
             break;
         }
         default:
@@ -268,7 +248,7 @@ jval *json_parse(const char *text, size_t len, char *err, size_t errlen)
     parser ps;
     jval *v;
 
-    ps.p = text;
+    ps.start = ps.p = text;
     ps.end = text + len;
     ps.err = err;
     ps.errlen = errlen;
