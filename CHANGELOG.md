@@ -6,6 +6,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 
 ## [Unreleased]
 
+## [0.1rc1] - 2026-12-20
+
 ### Fixed
 - read_file sent a file that is one very long line (minified code, a log
   without line breaks) whole, past the output size limit. Such a line is
@@ -154,7 +156,8 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - Release archive with CWSDPMI, a CA bundle, and a WATTCP.CFG set up for
   DHCP.
 
-[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1beta5...HEAD
+[Unreleased]: https://github.com/aoresnik/dosagent/compare/v0.1rc1...HEAD
+[0.1rc1]: https://github.com/aoresnik/dosagent/compare/v0.1beta5...v0.1rc1
 [0.1beta5]: https://github.com/aoresnik/dosagent/compare/v0.1beta4...v0.1beta5
 [0.1beta4]: https://github.com/aoresnik/dosagent/compare/v0.1beta3...v0.1beta4
 [0.1beta3]: https://github.com/aoresnik/dosagent/compare/v0.1beta2...v0.1beta3
