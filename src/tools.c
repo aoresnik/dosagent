@@ -152,10 +152,19 @@ static int read_whole(const char *path, buf_t *out)
     FILE *f = fopen(path, "rb");
     char chunk[2048];
     size_t n;
+    int err;
     if (!f)
         return -1;
     while ((n = fread(chunk, 1, sizeof chunk, f)) > 0)
         buf_append(out, chunk, n);
+    /* A read error must not pass for a shorter file: edit_file would
+     * write it back. */
+    if (ferror(f)) {
+        err = errno;
+        fclose(f);
+        errno = err ? err : EIO;
+        return -1;
+    }
     fclose(f);
     return 0;
 }
@@ -166,7 +175,9 @@ static int write_whole(const char *path, const char *data, size_t n)
     if (!f)
         return -1;
     if (fwrite(data, 1, n, f) != n) {
+        int err = errno;
         fclose(f);
+        errno = err;
         return -1;
     }
     return fclose(f) == 0 ? 0 : -1;

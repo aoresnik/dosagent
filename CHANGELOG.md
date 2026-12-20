@@ -16,6 +16,10 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
 - When a reply broke off mid-stream and was retried, the new reply was
   printed below the half-printed one. DOSAGENT now says the partial reply
   above is discarded.
+- A read error in the middle of a file (a bad sector, a floppy taken out)
+  made read_file show the part read so far as the whole file, and
+  edit_file could write that part back over the file. Both now report
+  the error and leave the file alone.
 - Messages about malformed JSON from the server, such as "[bad stream
   event: ...]", gave the number of bytes after the error as its offset;
   they now give its position from the start. A string cut off right after
