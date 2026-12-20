@@ -388,10 +388,15 @@ static void agent_turn(conv_t *conv)
             return;
         }
 
-        /* Drop a truncated tool call (max_tokens hit mid-input). */
+        /* Drop a tool call whose input didn't parse: cut off by max_tokens,
+         * or malformed by a local model. */
         while (res.n > 0 && strcmp(res.b[res.n - 1].type, "tool_use") == 0 &&
                !res.b[res.n - 1].input) {
-            printf("[Incomplete tool call dropped: output limit reached.]\n");
+            if (strcmp(res.stop_reason, "max_tokens") == 0)
+                printf("[Incomplete tool call dropped: output limit "
+                       "reached.]\n");
+            else
+                printf("[Tool call with malformed input dropped.]\n");
             free(res.b[res.n - 1].type);
             free(res.b[res.n - 1].json);
             free(res.b[res.n - 1].id);
@@ -544,6 +549,8 @@ int main(int argc, char **argv)
     resolve_file(cfg.seed_file, sizeof cfg.seed_file, argv[0]);
     tls_load_seed(cfg.seed_file);
     plat_entropy();
+    /* Replace the seed now, so a crash or reboot doesn't reuse it. */
+    tls_save_seed(cfg.seed_file);
 
     if (!cfg.api_key[0])
         printf("warning: no api_key in DOSAGENT.CFG or ANTHROPIC_API_KEY.\n");

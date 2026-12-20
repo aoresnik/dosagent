@@ -201,6 +201,10 @@ static void finish_block(stream_t *st, pending_t *p)
     memset(&b, 0, sizeof b);
     b.type = xstrdup(type ? type : "unknown");
 
+    /* A tool without arguments may stream its input as "", which means
+     * the {} sent in content_block_start stands. */
+    if (p->has_json && p->json.len == 0)
+        p->has_json = 0;
     if (p->has_json) {
         char err[96];
         input = json_parse(p->json.p, p->json.len, err, sizeof err);

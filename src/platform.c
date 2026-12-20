@@ -67,10 +67,13 @@ char *plat_getcwd(char *out, size_t n)
 void plat_describe(buf_t *out)
 {
     unsigned short cols = _farpeekw(_dos_ds, 0x44A);
-    unsigned char rows = _farpeekb(_dos_ds, 0x484) + 1;
+    unsigned rows = _farpeekb(_dos_ds, 0x484) + 1;
+    /* CGA and MDA BIOSes leave the rows byte at 0. */
+    if (rows < 2 || rows > 60)
+        rows = 25;
     buf_printf(out, "MS-DOS compatible OS reporting version %d.%02d (%s), "
                     "%ux%u text screen",
-               _osmajor, _osminor, _os_flavor, cols, rows ? rows : 25);
+               _osmajor, _osminor, _os_flavor, cols, rows);
 }
 
 int plat_poll_abort(void)

@@ -23,6 +23,14 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
   It now cancels the request when the check ends; the check itself can't
   be interrupted. "[checking the server's certificate...]" is now shown
   whenever the check runs, instead of only after a slow handshake.
+- A tool call without arguments, such as read_screen, could be dropped as
+  "[Incomplete tool call dropped: output limit reached.]" when its input
+  was streamed as an empty string. A tool call that is dropped because its
+  input is malformed now says so, instead of blaming the output limit.
+- RANDSEED.BIN is now replaced at startup, not only on `/quit`, so a crash
+  or a reboot doesn't make the next start reuse the same seed.
+- The last certificate in a CA file without a final newline was skipped.
+- On CGA and MDA, the model was told the screen is 80x1 instead of 80x25.
 
 ## [0.1beta4] - 2026-11-30
 

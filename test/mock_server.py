@@ -48,8 +48,9 @@ def message(blocks, stop_reason):
             out.append(sse({"type": "content_block_start", "index": i,
                             "content_block": {"type": "tool_use", "id": b["id"],
                                               "name": b["name"], "input": {}}}))
-            js = json.dumps(b["input"])
-            for k in range(0, len(js), 7):
+            # A tool without arguments gets one empty partial_json.
+            js = json.dumps(b["input"]) if b["input"] else ""
+            for k in range(0, max(len(js), 1), 7):
                 out.append(sse({"type": "content_block_delta", "index": i,
                                 "delta": {"type": "input_json_delta",
                                           "partial_json": js[k:k + 7]}}))
@@ -105,8 +106,13 @@ class Handler(BaseHTTPRequestHandler):
                 {"type": "tool_use", "id": "toolu_3", "name": "write_file",
                  "input": {"path": "NOTE.TXT",
                            "content": "line one\nline two é─\n"}},
+                {"type": "tool_use", "id": "toolu_4", "name": "read_screen",
+                 "input": {}},
             ], "tool_use")
         else:
+            ids = [r.get("tool_use_id") for r in msgs[4]["content"]]
+            if ids != ["toolu_3", "toolu_4"]:
+                problems.append(f"tool results wrong: {ids}")
             events = message([
                 {"type": "text",
                  "text": "Done — café ✓. (Problems, if any, are "

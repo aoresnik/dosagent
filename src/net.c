@@ -193,7 +193,7 @@ static int load_pem(const char *path)
     buf_t der;
     unsigned char chunk[512];
     size_t got;
-    int in_cert = 0, seen = 0;
+    int in_cert = 0, seen = 0, eof;
     long bytes = 0;
 
     f = fopen(path, "rb");
@@ -207,7 +207,8 @@ static int load_pem(const char *path)
         const unsigned char *p = chunk;
         got = fread(chunk, 1, sizeof chunk, f);
         bytes += (long)got;
-        if (got == 0) {
+        eof = got == 0;
+        if (eof) {
             /* A final newline makes the decoder notice a trailing END line. */
             chunk[0] = '\n';
             got = 1;
@@ -240,7 +241,8 @@ static int load_pem(const char *path)
                 break;
             }
         }
-        if (feof(f) || ferror(f))
+        /* After a short read, go round once more to feed the newline. */
+        if (eof || ferror(f))
             break;
     }
     if (ferror(f))
