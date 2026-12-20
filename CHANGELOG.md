@@ -29,6 +29,9 @@ release tags without the leading `v` (see DEVELOPMENT.md, Releases).
   input is malformed now says so, instead of blaming the output limit.
 - RANDSEED.BIN is now replaced at startup, not only on `/quit`, so a crash
   or a reboot doesn't make the next start reuse the same seed.
+- A `seed_file` or `cacert` given as an absolute path (such as
+  `C:\TEMP\RANDSEED.BIN`) that didn't exist was looked for in the
+  directory of DOSAGENT.EXE instead, so a new seed file was never created.
 - The last certificate in a CA file without a final newline was skipped.
 - On CGA and MDA, the model was told the screen is 80x1 instead of 80x25.
 

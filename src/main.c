@@ -137,12 +137,14 @@ static void exe_relative(char *out, size_t n, const char *argv0,
         snprintf(out, n, "%.*s%s", (int)(slash - argv0 + 1), argv0, name);
 }
 
-/* Resolve a configured file name: as given if it exists, else next to the
- * executable. */
+/* Resolve a configured file name: as given if it exists or is absolute,
+ * else next to the executable. */
 static void resolve_file(char *field, size_t n, const char *argv0)
 {
     char alt[PATH_MAX];
     FILE *f;
+    if (field[0] == '/' || field[0] == '\\' || (field[0] && field[1] == ':'))
+        return;
     if (!field[0] || (f = fopen(field, "rb")) != NULL) {
         if (field[0])
             fclose(f);
